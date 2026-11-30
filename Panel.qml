@@ -9,8 +9,8 @@ import "Model.js" as Model
 
 Panel {
   id: root
-  moduleName: "crazy.realme-buds"
-  ipcTarget: "crazy.realme-buds"
+  moduleName: "io.github.abhis0931.realme-buds"
+  ipcTarget: "io.github.abhis0931.realme-buds"
   manageIpc: false
 
   readonly property string pluginDir: decodeURIComponent(String(Qt.resolvedUrl(".")).replace(/^file:\/\//, "")).replace(/\/$/, "")

@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "id": "crazy.realme-buds",
+  "id": "io.github.abhis0931.realme-buds",
   "name": "realme Buds",
   "version": "1.0.0",
-  "author": "crazy",
+  "author": "abhis0931",
   "license": "MIT",
   "description": "Control realme Buds Air 5 (ANC, EQ, BassWave, Low Latency, Wind Reduction, Wear Detection, Find Buds) and display per-bud battery percentages in the bar.",
   "kinds": [

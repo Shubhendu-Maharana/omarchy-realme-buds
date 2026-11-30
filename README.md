@@ -1,6 +1,6 @@
 # omarchy-realme-buds
 
-An [Omarchy](https://omarchy.org/) shell bar widget plugin to monitor and control **realme Buds Air 5** (and compatible OPOv1 realme/OPPO/OnePlus earbuds) natively over Bluetooth RFCOMM on Linux.
+An [Omarchy](https://omarchy.org/) shell bar widget plugin (`io.github.abhis0931.realme-buds`) to monitor and control **realme Buds Air 5** (and compatible OPOv1 realme/OPPO/OnePlus earbuds) natively over Bluetooth RFCOMM on Linux.
 
 ## Features
 
@@ -18,17 +18,24 @@ An [Omarchy](https://omarchy.org/) shell bar widget plugin to monitor and contro
 
 > **Note on Battery Health:** The realme Buds Air 5 Bluetooth/RFCOMM firmware does not expose battery health, cycle count, or capacity (mAh) metrics—only charge percentages, charging state, and wear status.
 
-## Requirements
+## External Dependencies
 
 - Omarchy Shell (`quickshell`)
-- Python 3 with PyGObject (`python-gobject`, standard on Omarchy)
-- BlueZ with paired realme Buds Air 5
+- `python3` with PyGObject (`python-gobject`, preinstalled on Omarchy)
+- `bluez` (system Bluetooth stack, with your earbuds paired)
 
 ## Installation
 
 ```bash
 omarchy plugin add https://github.com/abhis0931/omarchy-realme-buds --enable
-omarchy bar put crazy.realme-buds --before omarchy.power
+omarchy bar put io.github.abhis0931.realme-buds --before omarchy.power
+```
+
+## Removal
+
+```bash
+omarchy plugin disable io.github.abhis0931.realme-buds
+omarchy plugin remove io.github.abhis0931.realme-buds
 ```
 
 ## Bar Interactions
@@ -36,6 +43,10 @@ omarchy bar put crazy.realme-buds --before omarchy.power
 - **Left-click**: Open / close control panel
 - **Right-click**: Cycle noise control (`Off → ANC → Transparency`) or connect when disconnected
 - **Middle-click**: Refresh telemetry
+
+## License
+
+MIT — see [LICENSE](LICENSE).
 
 ## Tests
 
