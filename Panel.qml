@@ -45,7 +45,6 @@ Panel {
     ancMode: "off",
     lastAncSubmode: "anc_deep",
     eqPreset: 0,
-    bassLevel: 0,
     features: {
       wear_detection: false,
       game_mode: false,
@@ -172,7 +171,6 @@ Panel {
 
   function activateCursor() {
     if (focusRow === "connect") toggleBt()
-    else if (focusRow === "bass_wave") toggleFeature("bass_wave")
     else if (focusRow === "find") toggleFind()
     else if (buds.features.hasOwnProperty(focusRow)) toggleFeature(focusRow)
   }
@@ -257,8 +255,7 @@ Panel {
         rows.push({ key: "noise_control", item: noiseOptions, optionGroup: true })
         if (ancOptions.visible) rows.push({ key: "anc_mode", item: ancOptions, optionGroup: true })
         rows.push({ key: "equalizer", item: eqOptions, optionGroup: true })
-        rows.push({ key: "bass_wave", item: bassToggle })
-        if (bassLevelRow.visible) rows.push({ key: "bass_level", item: bassLevelRow })
+        rows.push({ key: "bass_wave", item: dynamicAudioToggle })
         for (var i = 0; i < featureRows.count; i++) {
           var feature = featureRows.itemAt(i)
           if (feature) rows.push({ key: feature.rowId, item: feature })
@@ -291,12 +288,6 @@ Panel {
         revealRow(next.item)
         if (dx !== 0 && next.optionGroup) {
           root.focusOption = Math.max(0, Math.min(next.item.options.length - 1, root.focusOption + dx))
-        } else if (dx !== 0 && next.key === "bass_level") {
-          var value = Math.max(bassSlider.minimum, Math.min(bassSlider.maximum, bassSlider.liveValue + dx))
-          if (value !== bassSlider.liveValue) {
-            bassSlider.liveValue = value
-            root.sendCmd(["bass", String(value)])
-          }
         }
       }
 
@@ -535,7 +526,7 @@ Panel {
             foreground: root.foreground
           }
 
-          // Equalizer & BassWave
+          // Equalizer and Dynamic audio
           Column {
             width: parent.width
             spacing: Style.space(8)
@@ -565,55 +556,16 @@ Panel {
             }
 
             FeatureRow {
-              id: bassToggle
+              id: dynamicAudioToggle
               width: parent.width
               rowId: "bass_wave"
-              label: strings.t("panel.bassWave")
+              label: strings.t("panel.dynamicAudio")
               checked: root.buds.features.bass_wave
               hasCursor: root.cursorActive && root.focusRow === "bass_wave"
               foreground: root.foreground
               fontFamily: root.fontFamily
               onHovered: function(on) { if (on) keyCatcher.hoverRow("bass_wave") }
               onClicked: root.toggleFeature("bass_wave")
-            }
-
-            CursorSurface {
-              id: bassLevelRow
-              visible: root.buds.features.bass_wave
-              width: parent.width
-              implicitHeight: bassControls.implicitHeight
-              hasCursor: root.cursorActive && root.focusRow === "bass_level"
-              foreground: root.foreground
-
-              RowLayout {
-                id: bassControls
-                anchors.fill: parent
-                spacing: Style.space(8)
-
-                PanelSlider {
-                  id: bassSlider
-                  Layout.fillWidth: true
-                  bar: root.bar
-                  minimum: -5
-                  maximum: 5
-                  step: 1
-                  integer: true
-                  tickCount: 11
-                  value: root.buds.bassLevel
-                  onReleased: function(v) { root.sendCmd(["bass", String(Math.round(v))]) }
-                }
-
-                Text {
-                  textFormat: Text.PlainText
-                  Layout.preferredWidth: Style.space(28)
-                  horizontalAlignment: Text.AlignRight
-                  text: (Math.round(bassSlider.liveValue) > 0 ? "+" : "") + Math.round(bassSlider.liveValue)
-                  color: root.foreground
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.caption
-                  font.bold: true
-                }
-              }
             }
           }
 

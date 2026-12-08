@@ -6,7 +6,7 @@ An [Omarchy](https://omarchy.org/) shell bar widget plugin (`io.github.shubhendu
 
 - **Per-Bud Battery Percentages**: Shows Left and Right earbud percentages in the top bar (e.g. `L90 R80%`) plus Left, Right, and Charging Case cards with charging and in-ear/out/in-case wear indicators in the popup.
 - **Noise Control (ANC)**: Switch between **Off**, **ANC** (`Smart`, `Deep`, `Medium`, `Light`), and **Transparency**.
-- **Equalizer & BassWave**: Switch built-in EQ presets (`Balance`, `Bass+`, `Vocals`, `Clear`) and toggle/adjust **BassWave** (`-5` to `+5`).
+- **Equalizer and Dynamic audio**: Switch built-in EQ presets (`Balance`, `Bass+`, `Vocals`, `Clear`) and turn Dynamic audio on or off.
 - **Audio & Device Toggles**:
   - Low Latency (Game Mode)
   - Wind Noise Reduction

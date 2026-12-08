@@ -17,12 +17,6 @@ function clampPercent(val) {
   return n
 }
 
-function clampBass(val) {
-  var n = Math.round(Number(val || 0))
-  if (isNaN(n)) return 0
-  return Math.max(-5, Math.min(5, n))
-}
-
 function parseStateLine(raw) {
   var trimmed = String(raw || "").trim()
   if (!trimmed) return null
@@ -61,7 +55,6 @@ function parseStateLine(raw) {
       ancMode: sanitizePlainText(obj.ancMode || "off", 24),
       lastAncSubmode: sanitizePlainText(obj.lastAncSubmode || "anc_deep", 24),
       eqPreset: Math.max(0, Math.min(3, Math.round(Number(obj.eqPreset || 0)))),
-      bassLevel: clampBass(obj.bassLevel),
       features: {
         wear_detection: featObj.wear_detection === true,
         game_mode: featObj.game_mode === true,

@@ -174,7 +174,7 @@ class BudsProtocolTests(unittest.TestCase):
         self.assertTrue(d.state["right"]["charging"])
         self.assertIsNone(d.state["case"]["battery"])
 
-    def test_anc_and_bass_parse(self):
+    def test_anc_parse(self):
         d = buds_ctl.BudsDaemon.__new__(buds_ctl.BudsDaemon)
         d.state = d._empty_state()
         d.tx_queue = []
@@ -185,9 +185,23 @@ class BudsProtocolTests(unittest.TestCase):
         self.assertEqual(d.state["ancMode"], "anc_deep")
         self.assertEqual(d.state["lastAncSubmode"], "anc_deep")
 
-        # BassWave level -3 (0xFD)
-        self.assertTrue(d._handle_frame(0x8124, 0x01, bytes([0x00, 0xFB, 0x05, 0xFD])))
-        self.assertEqual(d.state["bassLevel"], -3)
+    def test_dynamic_audio_toggle_without_level_control(self):
+        with patch.object(buds_ctl.Gio, "bus_get_sync"):
+            daemon = buds_ctl.BudsDaemon()
+        daemon.rfcomm_sock = Mock()
+
+        with patch.object(buds_ctl.GLib, "timeout_add", return_value=1):
+            for enabled in (True, False):
+                with self.subTest(enabled=enabled):
+                    request = {"cmd": "set_feature", "name": "bass_wave", "enabled": enabled}
+                    self.assertTrue(daemon._handle_request(request)["ok"])
+                    command, _, payload = daemon.tx_queue.pop()
+                    self.assertEqual((command, payload), (0x0403, bytes([0x1D, enabled])))
+                    self.assertTrue(daemon._handle_frame(0x0503, 1, bytes([1, 0x1D, enabled])))
+                    self.assertIs(daemon.state["features"]["bass_wave"], enabled)
+
+        self.assertFalse(daemon._handle_request({"cmd": "set_bass_level", "level": 1})["ok"])
+        self.assertEqual(daemon.tx_queue, [])
 
     def test_wear_decoding(self):
         self.assertEqual(buds_ctl.decode_wear_state(0x03), "in_ear")

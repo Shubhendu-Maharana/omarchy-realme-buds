@@ -164,7 +164,6 @@ class BudsDaemon:
             "lastAncSubmode": "anc_deep",
             "holdMask": 0x0B,
             "eqPreset": 0,
-            "bassLevel": 0,
             "features": {
                 "wear_detection": False,
                 "game_mode": False,
@@ -587,7 +586,6 @@ class BudsDaemon:
         feature_ids = [0x05, 0x04, 0x06, 0x09, 0x11, 0x1A, 0x1D]
         self._queue_cmd(0x010D, bytes([len(feature_ids)] + feature_ids))
         self._queue_cmd(0x010F)
-        self._queue_cmd(0x0124)
         self._queue_cmd(0x0114)
 
     def _periodic_poll(self) -> bool:
@@ -857,14 +855,6 @@ class BudsDaemon:
                 return True
             return False
 
-        # BassWave level 0x8124
-        if cmd == 0x8124 and len(payload) >= 4 and payload[0] == 0x00:
-            lvl = struct.unpack("b", bytes([payload[3]]))[0]
-            if self.state["bassLevel"] != lvl:
-                self.state["bassLevel"] = lvl
-                return True
-            return False
-
         # Write acks
         if cmd == 0x8404 and len(payload) >= 1:
             st = payload[0]
@@ -893,11 +883,6 @@ class BudsDaemon:
         if cmd == 0x8406 and len(payload) >= 1:
             self.state["error"] = "" if payload[0] == 0 else f"EQ write refused (0x{payload[0]:02X})"
             self._queue_cmd(0x010F)
-            return True
-
-        if cmd == 0x841B and len(payload) >= 1:
-            self.state["error"] = "" if payload[0] == 0 else f"BassWave write refused (0x{payload[0]:02X})"
-            self._queue_cmd(0x0124)
             return True
 
         return False
@@ -1006,15 +991,6 @@ class BudsDaemon:
             if preset < 0 or preset > 3:
                 return {"ok": False, "error": "Preset out of range"}
             self._queue_cmd(0x0406, bytes([preset]))
-            return {"ok": True}
-
-        if action == "set_bass_level":
-            try:
-                lvl = max(-5, min(5, int(req.get("level", 0))))
-            except (TypeError, ValueError):
-                return {"ok": False, "error": "Invalid level"}
-            raw_lvl = struct.pack("b", lvl)[0]
-            self._queue_cmd(0x041B, bytes([0xFB, 0x05, raw_lvl]))
             return {"ok": True}
 
         if action == "set_feature":
@@ -1169,8 +1145,6 @@ def main() -> int:
             return send_cmd({"cmd": "set_anc", "mode": args.arg1})
         if act == "eq" and args.arg1 is not None:
             return send_cmd({"cmd": "set_eq", "preset": int(args.arg1)})
-        if act == "bass" and args.arg1 is not None:
-            return send_cmd({"cmd": "set_bass_level", "level": int(args.arg1)})
         if act == "feature" and args.arg1 and args.arg2 is not None:
             return send_cmd({"cmd": "set_feature", "name": args.arg1, "enabled": args.arg2 in ("1", "true", "on")})
         if act == "find" and args.arg1 is not None:

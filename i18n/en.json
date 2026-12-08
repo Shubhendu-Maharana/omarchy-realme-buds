@@ -29,7 +29,7 @@
   "panel.eq.1": "Bass+",
   "panel.eq.2": "Vocals",
   "panel.eq.3": "Clear",
-  "panel.bassWave": "BassWave",
+  "panel.dynamicAudio": "Dynamic audio",
   "panel.features": "Features",
   "panel.feature.game_mode": "Low Latency (Game Mode)",
   "panel.feature.wind_reduction": "Wind Noise Reduction",
