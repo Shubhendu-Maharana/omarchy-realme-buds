@@ -32,6 +32,7 @@ RFCOMM_CHANNELS = (15, 12)
 RUNTIME_DIR = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
 SOCK_PATH = os.path.join(RUNTIME_DIR, "realme-buds.sock")
 LOCK_PATH = os.path.join(RUNTIME_DIR, "realme-buds.lock")
+IDLE_SHUTDOWN_SECONDS = 5
 
 ANC_NAME_TO_MASK = {
     "off": 0x01,
@@ -126,6 +127,8 @@ class BudsDaemon:
         self.clients: list[socket.socket] = []
         self.client_watches: dict[int, int] = {}
         self.server_sock: socket.socket | None = None
+        self.server_watch: int | None = None
+        self.idle_timer_id: int | None = None
 
         self.rfcomm_sock: socket.socket | None = None
         self.rfcomm_watch: int | None = None
@@ -200,6 +203,24 @@ class BudsDaemon:
             c.close()
         except OSError:
             pass
+        self._schedule_idle_shutdown()
+
+    def _schedule_idle_shutdown(self) -> None:
+        if not self.clients and self.idle_timer_id is None:
+            self.idle_timer_id = GLib.timeout_add_seconds(
+                IDLE_SHUTDOWN_SECONDS, self._exit_if_idle, priority=GLib.PRIORITY_DEFAULT_IDLE
+            )
+
+    def _cancel_idle_shutdown(self) -> None:
+        if self.idle_timer_id is not None:
+            GLib.source_remove(self.idle_timer_id)
+            self.idle_timer_id = None
+
+    def _exit_if_idle(self) -> bool:
+        self.idle_timer_id = None
+        if not self.clients:
+            self.loop.quit()
+        return False
 
     def _setup_unix_server(self) -> None:
         if os.path.exists(SOCK_PATH):
@@ -208,12 +229,33 @@ class BudsDaemon:
             except OSError:
                 pass
         srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        srv.setblocking(False)
-        srv.bind(SOCK_PATH)
+        try:
+            srv.setblocking(False)
+            srv.bind(SOCK_PATH)
+        except OSError:
+            srv.close()
+            raise
+        self.server_sock = srv
         os.chmod(SOCK_PATH, 0o600)
         srv.listen(16)
-        self.server_sock = srv
-        GLib.io_add_watch(srv.fileno(), GLib.IO_IN, self._on_unix_accept)
+        self.server_watch = GLib.io_add_watch(
+            srv.fileno(), GLib.PRIORITY_DEFAULT, GLib.IO_IN, self._on_unix_accept
+        )
+
+    def _close_unix_server(self) -> None:
+        for client in list(self.clients):
+            self._remove_client(client)
+        self._cancel_idle_shutdown()
+        if self.server_watch is not None:
+            GLib.source_remove(self.server_watch)
+            self.server_watch = None
+        if self.server_sock is not None:
+            self.server_sock.close()
+            self.server_sock = None
+            try:
+                os.unlink(SOCK_PATH)
+            except FileNotFoundError:
+                pass
 
     def _on_unix_accept(self, _fd: int, _cond: GLib.IOCondition) -> bool:
         assert self.server_sock is not None
@@ -222,9 +264,11 @@ class BudsDaemon:
                 conn, _ = self.server_sock.accept()
             except BlockingIOError:
                 break
+            self._cancel_idle_shutdown()
             conn.setblocking(False)
             wid = GLib.io_add_watch(
                 conn.fileno(),
+                GLib.PRIORITY_DEFAULT,
                 GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR,
                 self._on_client_io,
                 conn,
@@ -944,29 +988,33 @@ class BudsDaemon:
         return {"ok": False, "error": f"Unknown cmd: {action}"}
 
     def run(self) -> None:
-        self._setup_unix_server()
-        self._discover_bluez_device()
-        self._subscribe_bluez()
-        if self.state["connected"]:
-            self._schedule_rfcomm_connect(100)
-        self._broadcast()
         try:
+            self._setup_unix_server()
+            self._schedule_idle_shutdown()
+            self._discover_bluez_device()
+            self._subscribe_bluez()
+            if self.state["connected"]:
+                self._schedule_rfcomm_connect(100)
+            self._broadcast()
             self.loop.run()
         except KeyboardInterrupt:
             pass
         finally:
             self._close_rfcomm()
+            self._close_unix_server()
 
 
 def run_daemon() -> int:
     os.makedirs(RUNTIME_DIR, exist_ok=True)
     lock_fd = os.open(LOCK_PATH, os.O_CREAT | os.O_RDWR, 0o600)
     try:
-        fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        return 0
-    daemon = BudsDaemon()
-    daemon.run()
+        try:
+            fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return 0
+        BudsDaemon().run()
+    finally:
+        os.close(lock_fd)
     return 0
 
 

@@ -2,14 +2,57 @@ import importlib.util
 import json
 import os
 import shutil
+import socket
 import subprocess
+import tempfile
 import unittest
+from unittest.mock import patch
 
 PLUGIN_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SPEC = importlib.util.spec_from_file_location("buds_ctl", os.path.join(PLUGIN_DIR, "buds_ctl.py"))
 buds_ctl = importlib.util.module_from_spec(SPEC)
 assert SPEC.loader is not None
 SPEC.loader.exec_module(buds_ctl)
+
+
+class BudsDaemonLifecycleTests(unittest.TestCase):
+    def test_exits_after_last_client_disconnects_and_allows_reconnect(self):
+        with tempfile.TemporaryDirectory() as runtime_dir:
+            socket_path = os.path.join(runtime_dir, "buds.sock")
+            with (
+                patch.object(buds_ctl, "SOCK_PATH", socket_path),
+                patch.object(buds_ctl.Gio, "bus_get_sync"),
+            ):
+                daemon = buds_ctl.BudsDaemon()
+                context = buds_ctl.GLib.MainContext.default()
+
+                def exercise_clients():
+                    self.assertIsNotNone(getattr(daemon, "idle_timer_id", None))
+                    for _ in range(2):
+                        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+                            client.connect(socket_path)
+                            context.iteration(False)
+                            self.assertEqual(len(daemon.clients), 1)
+                            self.assertIsNone(daemon.idle_timer_id)
+                        context.iteration(False)
+                        self.assertEqual(daemon.clients, [])
+                        self.assertIsNotNone(daemon.idle_timer_id)
+                        self.assertTrue(os.path.exists(socket_path))
+
+                    timer = context.find_source_by_id(daemon.idle_timer_id)
+                    timer.set_ready_time(0)
+                    context.iteration(False)
+
+                with (
+                    patch.object(daemon, "_discover_bluez_device"),
+                    patch.object(daemon, "_subscribe_bluez"),
+                    patch.object(daemon.loop, "run", side_effect=exercise_clients),
+                    patch.object(daemon.loop, "quit") as quit_loop,
+                ):
+                    daemon.run()
+
+                quit_loop.assert_called_once_with()
+                self.assertFalse(os.path.exists(socket_path))
 
 
 class BudsProtocolTests(unittest.TestCase):
