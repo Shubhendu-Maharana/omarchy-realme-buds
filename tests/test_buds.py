@@ -6,7 +6,7 @@ import socket
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 PLUGIN_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SPEC = importlib.util.spec_from_file_location("buds_ctl", os.path.join(PLUGIN_DIR, "buds_ctl.py"))
@@ -53,6 +53,36 @@ class BudsDaemonLifecycleTests(unittest.TestCase):
 
                 quit_loop.assert_called_once_with()
                 self.assertFalse(os.path.exists(socket_path))
+
+
+class BudsDeviceSelectionTests(unittest.TestCase):
+    def test_selects_only_paired_devices_and_rechecks_before_connect(self):
+        paired = "/org/bluez/hci0/dev_paired"
+        unpaired = "/org/bluez/hci0/dev_unpaired"
+        devices = {
+            unpaired: {"org.bluez.Device1": {
+                "Name": "realme Buds Air 5", "Connected": True, "Paired": False,
+            }},
+            paired: {"org.bluez.Device1": {
+                "Name": "realme Buds Air 5", "Connected": False, "Paired": True,
+            }},
+        }
+        bus = Mock()
+        bus.call_sync.return_value.unpack.return_value = (devices,)
+        with patch.object(buds_ctl.Gio, "bus_get_sync", return_value=bus):
+            daemon = buds_ctl.BudsDaemon()
+
+        daemon._discover_bluez_device()
+        self.assertEqual(daemon.device_path, paired)
+        self.assertTrue(daemon._call_bluez_device("Connect")[0])
+        self.assertEqual(bus.call.call_args.args[1], paired)
+
+        bus.call.reset_mock()
+        devices[paired]["org.bluez.Device1"]["Paired"] = False
+        self.assertFalse(daemon._call_bluez_device("Connect")[0])
+        self.assertIsNone(daemon.device_path)
+        self.assertFalse(daemon.state["found"])
+        bus.call.assert_not_called()
 
 
 class BudsProtocolTests(unittest.TestCase):

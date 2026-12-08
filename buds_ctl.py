@@ -314,7 +314,7 @@ class BudsDaemon:
                         return False
         return True
 
-    def _discover_bluez_device(self) -> None:
+    def _discover_bluez_device(self) -> bool:
         try:
             res = self.bus.call_sync(
                 "org.bluez",
@@ -329,7 +329,7 @@ class BudsDaemon:
             )
         except Exception as exc:
             self.state["error"] = f"BlueZ unavailable: {exc}"
-            return
+            return False
 
         objects = res.unpack()[0]
         best_path = None
@@ -339,11 +339,10 @@ class BudsDaemon:
 
         for path, ifaces in objects.items():
             dev = ifaces.get("org.bluez.Device1")
-            if not dev:
+            if not dev or dev.get("Paired") is not True:
                 continue
             uuids = [u.lower() for u in (dev.get("UUIDs") or [])]
             name = str(dev.get("Alias") or dev.get("Name") or "")
-            addr = str(dev.get("Address") or "")
             is_realme = "realme buds" in name.lower() or OPO_UUID in uuids
             if not is_realme:
                 continue
@@ -354,15 +353,17 @@ class BudsDaemon:
                 score += 4
             if "realme buds" in name.lower():
                 score += 2
-            if dev.get("Paired"):
-                score += 1
-            if score > best_score:
+            if path == self.device_path or score > best_score:
                 best_score = score
                 best_path = path
                 best_props = dev
                 batt_iface = ifaces.get("org.bluez.Battery1")
                 best_batt = int(batt_iface["Percentage"]) if batt_iface and "Percentage" in batt_iface else None
+                if path == self.device_path:
+                    break
 
+        if best_path != self.device_path:
+            self.state = self._empty_state()
         if best_path and best_props:
             self.device_path = best_path
             self.state["found"] = True
@@ -375,6 +376,7 @@ class BudsDaemon:
             self.state["found"] = False
             self.state["connected"] = False
             self.state["bluezBattery"] = None
+        return True
 
     def _subscribe_bluez(self) -> None:
         self.bus.signal_subscribe(
@@ -386,25 +388,31 @@ class BudsDaemon:
             Gio.DBusSignalFlags.NONE,
             self._on_bluez_props_changed,
         )
-        self.bus.signal_subscribe(
-            "org.bluez",
-            "org.freedesktop.DBus.ObjectManager",
-            "InterfacesAdded",
-            None,
-            None,
-            Gio.DBusSignalFlags.NONE,
-            lambda *_: self._refresh_bluez_and_sync(),
-        )
+        for signal in ("InterfacesAdded", "InterfacesRemoved"):
+            self.bus.signal_subscribe(
+                "org.bluez",
+                "org.freedesktop.DBus.ObjectManager",
+                signal,
+                None,
+                None,
+                Gio.DBusSignalFlags.NONE,
+                lambda *_: self._refresh_bluez_and_sync(),
+            )
 
-    def _refresh_bluez_and_sync(self) -> None:
+    def _refresh_bluez_and_sync(self) -> bool:
+        previous_path = self.device_path
         was_connected = self.state["connected"]
-        self._discover_bluez_device()
-        if self.state["connected"] and not was_connected:
+        if not self._discover_bluez_device():
+            self._broadcast()
+            return False
+        device_changed = previous_path != self.device_path
+        if device_changed or (was_connected and not self.state["connected"]):
+            self._close_rfcomm()
+        if self.state["connected"] and (device_changed or not was_connected):
             self.connect_attempt = 0
             self._schedule_rfcomm_connect(400)
-        elif not self.state["connected"] and was_connected:
-            self._close_rfcomm()
         self._broadcast()
+        return True
 
     def _on_bluez_props_changed(
         self,
@@ -415,15 +423,19 @@ class BudsDaemon:
         _sig: str,
         params: GLib.Variant,
     ) -> None:
-        if not self.device_path or path != self.device_path:
+        iface_name, changed, invalidated = params.unpack()
+        eligibility_properties = ("Paired", "UUIDs", "Alias", "Name")
+        if iface_name == "org.bluez.Device1" and any(
+            key in changed or key in invalidated for key in eligibility_properties
+        ):
+            self._refresh_bluez_and_sync()
             return
-        iface_name, changed, _invalidated = params.unpack()
+        if path != self.device_path:
+            return
         if iface_name == "org.bluez.Battery1" and "Percentage" in changed:
             self.state["bluezBattery"] = int(changed["Percentage"])
             self._broadcast()
         elif iface_name == "org.bluez.Device1":
-            if "Alias" in changed or "Name" in changed:
-                self.state["name"] = str(changed.get("Alias") or changed.get("Name") or self.state["name"])[:64]
             if "Connected" in changed:
                 now_conn = bool(changed["Connected"])
                 self.state["connected"] = now_conn
@@ -444,7 +456,9 @@ class BudsDaemon:
 
     def _try_rfcomm_connect(self) -> bool:
         self.reconnect_timer_id = None
-        if not self.state["connected"] or self.rfcomm_sock is not None:
+        if self.rfcomm_sock is not None or not self._refresh_bluez_and_sync():
+            return False
+        if not self.state["connected"] or self.reconnect_timer_id is not None:
             return False
         addr = self.state["address"]
         last_err = None
@@ -875,8 +889,12 @@ class BudsDaemon:
         return False
 
     def _call_bluez_device(self, method: str) -> tuple[bool, str]:
-        if not self.device_path:
-            self._discover_bluez_device()
+        if method == "Connect":
+            previous_path = self.device_path
+            if not self._refresh_bluez_and_sync():
+                return False, self.state["error"]
+            if previous_path and self.device_path != previous_path:
+                return False, "Selected earbuds are no longer available"
         if not self.device_path:
             return False, "No paired realme Buds found"
         try:
