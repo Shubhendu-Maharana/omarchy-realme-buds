@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "id": "io.github.abhis0931.realme-buds",
-  "name": "realme Buds",
+  "id": "io.github.shubhendu-maharana.realme-buds-control",
+  "name": "Realme Buds Control",
   "version": "1.0.0",
   "author": "abhis0931",
   "license": "MIT",
@@ -13,7 +13,7 @@
     "barWidget": "Panel.qml"
   },
   "barWidget": {
-    "displayName": "realme Buds",
+    "displayName": "Realme Buds Control",
     "description": "Per-bud battery percentages and full noise-control / audio settings for realme Buds Air 5.",
     "category": "Audio",
     "allowMultiple": false,

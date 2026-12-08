@@ -1,6 +1,6 @@
-# omarchy-realme-buds
+# Realme Buds Control
 
-An [Omarchy](https://omarchy.org/) shell bar widget plugin (`io.github.abhis0931.realme-buds`) to monitor and control **realme Buds Air 5** (and compatible OPOv1 realme/OPPO/OnePlus earbuds) natively over Bluetooth RFCOMM on Linux.
+An [Omarchy](https://omarchy.org/) shell bar widget plugin (`io.github.shubhendu-maharana.realme-buds-control`) to monitor and control **realme Buds Air 5** (and compatible OPOv1 realme/OPPO/OnePlus earbuds) natively over Bluetooth RFCOMM on Linux.
 
 ## Features
 
@@ -27,15 +27,15 @@ An [Omarchy](https://omarchy.org/) shell bar widget plugin (`io.github.abhis0931
 ## Installation
 
 ```bash
-omarchy plugin add https://github.com/abhis0931/omarchy-realme-buds --enable
-omarchy bar put io.github.abhis0931.realme-buds --before omarchy.power
+omarchy plugin add https://github.com/Shubhendu-Maharana/omarchy-realme-buds --enable
+omarchy bar put io.github.shubhendu-maharana.realme-buds-control --before omarchy.power
 ```
 
 ## Removal
 
 ```bash
-omarchy plugin disable io.github.abhis0931.realme-buds
-omarchy plugin remove io.github.abhis0931.realme-buds
+omarchy plugin disable io.github.shubhendu-maharana.realme-buds-control
+omarchy plugin remove io.github.shubhendu-maharana.realme-buds-control
 ```
 
 ## Bar Interactions
