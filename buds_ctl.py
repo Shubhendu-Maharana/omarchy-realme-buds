@@ -33,6 +33,9 @@ RUNTIME_DIR = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
 SOCK_PATH = os.path.join(RUNTIME_DIR, "realme-buds.sock")
 LOCK_PATH = os.path.join(RUNTIME_DIR, "realme-buds.lock")
 IDLE_SHUTDOWN_SECONDS = 5
+WEAR_FRESHNESS_SECONDS = 5
+FIND_COMMAND = 0x0400
+EARBUDS = ("left", "right")
 
 ANC_NAME_TO_MASK = {
     "off": 0x01,
@@ -142,6 +145,7 @@ class BudsDaemon:
 
         self.device_path: str | None = None
         self.state = self._empty_state()
+        self.wear_received_at: dict[str, float] = {}
 
     def _empty_state(self) -> dict:
         return {
@@ -522,6 +526,9 @@ class BudsDaemon:
         self.rx_buf.clear()
         self.state["rfcommReady"] = False
         self.state["finding"] = False
+        self.wear_received_at.clear()
+        for earbud in EARBUDS:
+            self.state[earbud]["wear"] = "unknown"
 
     def _queue_cmd(self, cmd: int, payload: bytes = b"", seq: int | None = None) -> None:
         if self.rfcomm_sock is None:
@@ -537,6 +544,11 @@ class BudsDaemon:
             self.tx_timer_id = None
             return False
         cmd, seq, payload = self.tx_queue.pop(0)
+        if cmd == FIND_COMMAND and payload == b"\x01":
+            error = self._ring_start_error()
+            if error:
+                self._report_ring_blocked(error)
+                return True
         frame = build_frame(cmd, seq, payload)
         try:
             self.rfcomm_sock.sendall(frame)
@@ -551,6 +563,10 @@ class BudsDaemon:
                 self._schedule_rfcomm_connect(2000)
             self.tx_timer_id = None
             return False
+        if cmd == FIND_COMMAND:
+            self.state["finding"] = payload == b"\x01"
+            self.state["error"] = ""
+            self._broadcast()
         if not self.tx_queue:
             self.tx_timer_id = None
             return False
@@ -681,18 +697,16 @@ class BudsDaemon:
         if count == 0 or len(data) < 1 + count * 2:
             return False
         changed = False
+        received_at = time.monotonic()
         for i in range(count):
             part = data[1 + i * 2]
             st = data[2 + i * 2]
-            if part == 1:
-                w = decode_wear_state(st)
-                if self.state["left"]["wear"] != w:
-                    self.state["left"]["wear"] = w
-                    changed = True
-            elif part == 2:
-                w = decode_wear_state(st)
-                if self.state["right"]["wear"] != w:
-                    self.state["right"]["wear"] = w
+            if 1 <= part <= len(EARBUDS):
+                earbud = EARBUDS[part - 1]
+                wear = decode_wear_state(st)
+                self.wear_received_at[earbud] = received_at
+                if self.state[earbud]["wear"] != wear:
+                    self.state[earbud]["wear"] = wear
                     changed = True
             elif part == 3:
                 lid_open = bool(st & 0x04)
@@ -914,6 +928,25 @@ class BudsDaemon:
         except Exception as exc:
             return False, str(exc)
 
+    def _ring_start_error(self) -> str:
+        now = time.monotonic()
+        if any(self.state[earbud]["wear"] == "in_ear" for earbud in EARBUDS):
+            return "Remove both earbuds before ringing them"
+        for earbud in EARBUDS:
+            received_at = self.wear_received_at.get(earbud)
+            if (
+                self.state[earbud]["wear"] not in ("out_of_ear", "in_case", "in_case_open")
+                or received_at is None
+                or now - received_at >= WEAR_FRESHNESS_SECONDS
+            ):
+                return "Checking whether both earbuds are out of your ears. Try again in a moment."
+        return ""
+
+    def _report_ring_blocked(self, error: str) -> None:
+        self.state["error"] = error
+        self._queue_cmd(0x0109, seq=0xF2)
+        self._broadcast()
+
     def _handle_request(self, req: dict) -> dict:
         action = str(req.get("cmd") or "")
         if action == "state":
@@ -998,9 +1031,13 @@ class BudsDaemon:
 
         if action == "set_find":
             enabled = bool(req.get("enabled"))
-            self.state["finding"] = enabled
-            self._queue_cmd(0x0400, bytes([1 if enabled else 0]))
-            self._broadcast()
+            if enabled:
+                error = self._ring_start_error()
+                if error:
+                    self._report_ring_blocked(error)
+                    return {"ok": False, "error": error}
+            self.tx_queue = [entry for entry in self.tx_queue if entry[0] != FIND_COMMAND]
+            self._queue_cmd(FIND_COMMAND, bytes([int(enabled)]))
             return {"ok": True}
 
         return {"ok": False, "error": f"Unknown cmd: {action}"}
@@ -1091,19 +1128,18 @@ def send_cmd(req: dict) -> int:
     if not ensure_daemon():
         print(json.dumps({"ok": False, "error": "Helper unavailable"}), flush=True)
         return 1
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    s.settimeout(3.0)
-    s.connect(SOCK_PATH)
-    f = s.makefile("r", encoding="utf-8", buffering=1)
-    # Consume initial snapshot pushed on connect
-    _ = f.readline()
-    req["reply"] = True
-    s.sendall((json.dumps(req) + "\n").encode("utf-8"))
-    reply = f.readline().strip()
-    s.close()
-    if reply:
-        print(reply, flush=True)
-    return 0
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+        conn.settimeout(3.0)
+        conn.connect(SOCK_PATH)
+        request = {**req, "reply": True}
+        conn.sendall((json.dumps(request) + "\n").encode("utf-8"))
+        with conn.makefile("r", encoding="utf-8") as replies:
+            for line in replies:
+                # The initial snapshot and later broadcasts share this socket.
+                if "ok" in json.loads(line):
+                    print(line.strip(), flush=True)
+                    return 0
+    return 1
 
 
 def main() -> int:

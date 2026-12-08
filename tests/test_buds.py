@@ -1,4 +1,5 @@
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -6,7 +7,7 @@ import socket
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 PLUGIN_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SPEC = importlib.util.spec_from_file_location("buds_ctl", os.path.join(PLUGIN_DIR, "buds_ctl.py"))
@@ -83,6 +84,69 @@ class BudsDeviceSelectionTests(unittest.TestCase):
         self.assertIsNone(daemon.device_path)
         self.assertFalse(daemon.state["found"])
         bus.call.assert_not_called()
+
+
+class BudsFindTests(unittest.TestCase):
+    def test_cli_prints_ring_rejection_after_state_update(self):
+        conn = MagicMock()
+        conn.__enter__.return_value = conn
+        conn.makefile.return_value = io.StringIO(
+            '{"finding":false}\n'
+            '{"finding":false,"error":"Remove both earbuds before ringing them"}\n'
+            '{"ok":false,"error":"Remove both earbuds before ringing them"}\n'
+        )
+        stdout = io.StringIO()
+        with (
+            patch.object(buds_ctl, "ensure_daemon", return_value=True),
+            patch.object(buds_ctl.socket, "socket", return_value=conn),
+            patch("sys.stdout", stdout),
+        ):
+            buds_ctl.send_cmd({"cmd": "set_find", "enabled": True})
+        self.assertFalse(json.loads(stdout.getvalue())["ok"])
+
+    def test_ringing_requires_fresh_wear_for_both_earbuds_and_stop_is_allowed(self):
+        with patch.object(buds_ctl.Gio, "bus_get_sync"):
+            daemon = buds_ctl.BudsDaemon()
+        daemon.rfcomm_sock = Mock()
+
+        with (
+            patch.object(buds_ctl.GLib, "timeout_add", return_value=1),
+            patch.object(buds_ctl.time, "monotonic", return_value=100) as clock,
+        ):
+            start = {"cmd": "set_find", "enabled": True}
+            stop = {"cmd": "set_find", "enabled": False}
+            self.assertFalse(daemon._handle_request(start)["ok"])
+
+            daemon._parse_wear_entries(bytes([2, 1, 1, 2, 3]))
+            self.assertFalse(daemon._handle_request(start)["ok"])
+
+            daemon._parse_wear_entries(bytes([1, 2, 1]))
+            self.assertTrue(daemon._handle_request(start)["ok"])
+            while daemon._drain_tx_queue():
+                pass
+            self.assertTrue(daemon.state["finding"])
+
+            clock.return_value = 200
+            daemon._parse_wear_entries(bytes([1, 2, 1]))
+            self.assertFalse(daemon._handle_request(start)["ok"])
+            self.assertTrue(daemon._handle_request(stop)["ok"])
+            while daemon._drain_tx_queue():
+                pass
+            self.assertFalse(daemon.state["finding"])
+
+    def test_ringing_is_rechecked_when_the_queued_command_is_sent(self):
+        with patch.object(buds_ctl.Gio, "bus_get_sync"):
+            daemon = buds_ctl.BudsDaemon()
+        daemon.rfcomm_sock = Mock()
+
+        with patch.object(buds_ctl.GLib, "timeout_add", return_value=1):
+            daemon._parse_wear_entries(bytes([2, 1, 1, 2, 1]))
+            self.assertTrue(daemon._handle_request({"cmd": "set_find", "enabled": True})["ok"])
+            daemon._parse_wear_entries(bytes([1, 1, 3]))
+            daemon._drain_tx_queue()
+
+        daemon.rfcomm_sock.sendall.assert_not_called()
+        self.assertFalse(daemon.state["finding"])
 
 
 class BudsProtocolTests(unittest.TestCase):

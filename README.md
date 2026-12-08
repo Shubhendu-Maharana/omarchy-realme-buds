@@ -13,7 +13,7 @@ An [Omarchy](https://omarchy.org/) shell bar widget plugin (`io.github.shubhendu
   - In-Ear Wear Detection (Auto Play/Pause)
   - Vocal Enhancement
   - Dual Connection
-- **Find My Earbuds**: Ring / stop ringing the earbuds (with an in-ear safety indicator).
+- **Find My Earbuds**: Ring your earbuds after the plugin confirms both are out of your ears. If it needs a fresh wear reading, wait a moment and try again.
 - **Quick Bluetooth Toggle**: Connect or disconnect directly from the panel hero switch.
 
 > **Note on Battery Health:** The realme Buds Air 5 Bluetooth/RFCOMM firmware does not expose battery health, cycle count, or capacity (mAh) metrics—only charge percentages, charging state, and wear status.
