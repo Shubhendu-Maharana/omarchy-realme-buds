@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
@@ -59,6 +60,7 @@ Panel {
 
   property bool btBusy: false
   property string focusRow: "connect"
+  property int focusOption: 0
   property bool cursorActive: false
 
   readonly property string barLabel: Model.formatBarLabel(buds, showPercentage)
@@ -168,25 +170,6 @@ Panel {
     return strings.t("panel.wear.unknown")
   }
 
-  readonly property var navigableRows: {
-    var r = ["connect"]
-    if (buds.connected && buds.rfcommReady) {
-      r.push("bass_wave")
-      for (var i = 0; i < featureItems.length; i++) r.push(featureItems[i].key)
-      r.push("find")
-    }
-    return r
-  }
-
-  function moveCursor(dy) {
-    var list = navigableRows
-    if (!list.length) return
-    var idx = list.indexOf(focusRow)
-    if (idx < 0) idx = 0
-    idx = Math.max(0, Math.min(list.length - 1, idx + dy))
-    focusRow = list[idx]
-  }
-
   function activateCursor() {
     if (focusRow === "connect") toggleBt()
     else if (focusRow === "bass_wave") toggleFeature("bass_wave")
@@ -253,27 +236,109 @@ Panel {
     open: root.opened
     focusTarget: panel.loadedContent
     contentWidth: panel.fittedContentWidth(Style.space(390))
-    contentHeight: panel.fittedContentHeight(panel.loadedContentHeight, Style.space(580))
+    contentHeight: panel.fittedContentHeight(panel.loadedContentHeight, Style.space(460))
 
     content: PanelKeyCatcher {
       id: keyCatcher
+      property bool keyboardNavigation: false
       implicitHeight: mainColumn.implicitHeight
       anchors.fill: parent
 
-      onMoveRequested: function(dx, dy) {
-        if (!root.cursorActive) { root.cursorActive = true; return }
-        if (dy !== 0) root.moveCursor(dy)
+      function hoverRow(row) {
+        if (keyboardNavigation) return
+        root.cursorActive = true
+        root.focusRow = row
       }
-      onActivateRequested: if (root.cursorActive) root.activateCursor()
+
+      function cursorRows() {
+        var rows = [{ key: "connect", item: hero }]
+        if (!controls.visible) return rows
+
+        rows.push({ key: "noise_control", item: noiseOptions, optionGroup: true })
+        if (ancOptions.visible) rows.push({ key: "anc_mode", item: ancOptions, optionGroup: true })
+        rows.push({ key: "equalizer", item: eqOptions, optionGroup: true })
+        rows.push({ key: "bass_wave", item: bassToggle })
+        if (bassLevelRow.visible) rows.push({ key: "bass_level", item: bassLevelRow })
+        for (var i = 0; i < featureRows.count; i++) {
+          var feature = featureRows.itemAt(i)
+          if (feature) rows.push({ key: feature.rowId, item: feature })
+        }
+        rows.push({ key: "find", item: findRow })
+        return rows
+      }
+
+      function revealRow(item) {
+        panelScroll.cancelFlick()
+        var top = item.mapToItem(mainColumn, 0, 0).y
+        var bottom = top + item.height
+        var margin = Style.space(4)
+        var y = Math.min(panelScroll.contentY, top - margin)
+        y = Math.max(y, bottom + margin - panelScroll.height)
+        panelScroll.contentY = Math.max(0, Math.min(y, panelScroll.contentHeight - panelScroll.height))
+      }
+
+      function moveCursor(dx, dy) {
+        keyboardNavigation = true
+        var rows = cursorRows()
+        var index = rows.findIndex(function(row) { return row.key === root.focusRow })
+        var nextIndex = Math.max(0, Math.min(rows.length - 1, index + dy))
+        var next = rows[nextIndex]
+        root.cursorActive = true
+        if (next.key !== root.focusRow) {
+          root.focusRow = next.key
+          root.focusOption = next.optionGroup ? Math.max(0, next.item.selectedOptionIndex()) : 0
+        }
+        revealRow(next.item)
+        if (dx !== 0 && next.optionGroup) {
+          root.focusOption = Math.max(0, Math.min(next.item.options.length - 1, root.focusOption + dx))
+        } else if (dx !== 0 && next.key === "bass_level") {
+          var value = Math.max(bassSlider.minimum, Math.min(bassSlider.maximum, bassSlider.liveValue + dx))
+          if (value !== bassSlider.liveValue) {
+            bassSlider.liveValue = value
+            root.sendCmd(["bass", String(value)])
+          }
+        }
+      }
+
+      onMoveRequested: function(dx, dy) {
+        moveCursor(dx, dy)
+      }
+      onActivateRequested: {
+        if (!root.cursorActive) return
+        var row = cursorRows().find(function(candidate) { return candidate.key === root.focusRow })
+        if (!row) return
+        if (row.optionGroup) {
+          row.item.changed(row.item.optionValue(row.item.options[root.focusOption]))
+        } else {
+          root.activateCursor()
+        }
+      }
       onCloseRequested: root.close()
       onTabRequested: function(direction) { root.switchPanel(direction) }
 
+      Flickable {
+        id: panelScroll
+        anchors.fill: parent
+        contentWidth: width
+        contentHeight: mainColumn.implicitHeight
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        flickableDirection: Flickable.VerticalFlick
+        interactive: contentHeight > height
+
+        HoverHandler { onPointChanged: keyCatcher.keyboardNavigation = false }
+        WheelScroll { flickable: panelScroll; enabled: panelScroll.interactive }
+        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+      }
+
       Column {
         id: mainColumn
-        width: parent.width
+        parent: panelScroll.contentItem
+        width: panelScroll.width - (panelScroll.interactive ? Style.space(10) : 0)
         spacing: Style.space(12)
 
         PanelHero {
+          id: hero
           iconSize: Style.font.display
           iconOpacity: root.buds.connected ? 1.0 : 0.45
           foreground: root.foreground
@@ -306,7 +371,7 @@ Panel {
               busy: root.btBusy
               hasCursor: root.cursorActive && root.focusRow === "connect"
               foreground: root.foreground
-              onHovered: function(on) { if (on) { root.cursorActive = true; root.focusRow = "connect" } }
+              onHovered: function(on) { if (on) keyCatcher.hoverRow("connect") }
               onToggled: root.toggleBt()
 
               PanelToolTip {
@@ -409,6 +474,7 @@ Panel {
 
         // ---------- Controls (shown when connected & RFCOMM ready) ----------
         Column {
+          id: controls
           visible: root.buds.connected && root.buds.rfcommReady
           width: parent.width
           spacing: Style.space(12)
@@ -428,9 +494,10 @@ Panel {
               fontFamily: root.fontFamily
             }
 
-            ButtonGroup {
+            KeyboardOptions {
+              id: noiseOptions
+              rowId: "noise_control"
               width: parent.width
-              focusable: false
               foreground: root.foreground
               background: root.bar ? root.bar.background : Commons.Color.background
               fontFamily: root.fontFamily
@@ -444,10 +511,11 @@ Panel {
               onChanged: function(v) { root.setAncTop(v) }
             }
 
-            ButtonGroup {
+            KeyboardOptions {
+              id: ancOptions
+              rowId: "anc_mode"
               visible: Model.topAncGroup(root.buds.ancMode) === "anc"
               width: parent.width
-              focusable: false
               foreground: root.foreground
               background: root.bar ? root.bar.background : Commons.Color.background
               fontFamily: root.fontFamily
@@ -478,9 +546,10 @@ Panel {
               fontFamily: root.fontFamily
             }
 
-            ButtonGroup {
+            KeyboardOptions {
+              id: eqOptions
+              rowId: "equalizer"
               width: parent.width
-              focusable: false
               foreground: root.foreground
               background: root.bar ? root.bar.background : Commons.Color.background
               fontFamily: root.fontFamily
@@ -496,6 +565,7 @@ Panel {
             }
 
             FeatureRow {
+              id: bassToggle
               width: parent.width
               rowId: "bass_wave"
               label: strings.t("panel.bassWave")
@@ -503,37 +573,46 @@ Panel {
               hasCursor: root.cursorActive && root.focusRow === "bass_wave"
               foreground: root.foreground
               fontFamily: root.fontFamily
-              onHovered: function(on) { if (on) { root.cursorActive = true; root.focusRow = "bass_wave" } }
+              onHovered: function(on) { if (on) keyCatcher.hoverRow("bass_wave") }
               onClicked: root.toggleFeature("bass_wave")
             }
 
-            RowLayout {
+            CursorSurface {
+              id: bassLevelRow
               visible: root.buds.features.bass_wave
               width: parent.width
-              spacing: Style.space(8)
+              implicitHeight: bassControls.implicitHeight
+              hasCursor: root.cursorActive && root.focusRow === "bass_level"
+              foreground: root.foreground
 
-              PanelSlider {
-                id: bassSlider
-                Layout.fillWidth: true
-                bar: root.bar
-                minimum: -5
-                maximum: 5
-                step: 1
-                integer: true
-                tickCount: 11
-                value: root.buds.bassLevel
-                onReleased: function(v) { root.sendCmd(["bass", String(Math.round(v))]) }
-              }
+              RowLayout {
+                id: bassControls
+                anchors.fill: parent
+                spacing: Style.space(8)
 
-              Text {
-                textFormat: Text.PlainText
-                Layout.preferredWidth: Style.space(28)
-                horizontalAlignment: Text.AlignRight
-                text: (Math.round(bassSlider.liveValue) > 0 ? "+" : "") + Math.round(bassSlider.liveValue)
-                color: root.foreground
-                font.family: root.fontFamily
-                font.pixelSize: Style.font.caption
-                font.bold: true
+                PanelSlider {
+                  id: bassSlider
+                  Layout.fillWidth: true
+                  bar: root.bar
+                  minimum: -5
+                  maximum: 5
+                  step: 1
+                  integer: true
+                  tickCount: 11
+                  value: root.buds.bassLevel
+                  onReleased: function(v) { root.sendCmd(["bass", String(Math.round(v))]) }
+                }
+
+                Text {
+                  textFormat: Text.PlainText
+                  Layout.preferredWidth: Style.space(28)
+                  horizontalAlignment: Text.AlignRight
+                  text: (Math.round(bassSlider.liveValue) > 0 ? "+" : "") + Math.round(bassSlider.liveValue)
+                  color: root.foreground
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.caption
+                  font.bold: true
+                }
               }
             }
           }
@@ -554,6 +633,7 @@ Panel {
             }
 
             Repeater {
+              id: featureRows
               model: root.featureItems
               FeatureRow {
                 required property var modelData
@@ -564,7 +644,7 @@ Panel {
                 hasCursor: root.cursorActive && root.focusRow === modelData.key
                 foreground: root.foreground
                 fontFamily: root.fontFamily
-                onHovered: function(on) { if (on) { root.cursorActive = true; root.focusRow = modelData.key } }
+                onHovered: function(on) { if (on) keyCatcher.hoverRow(modelData.key) }
                 onClicked: root.toggleFeature(modelData.key)
               }
             }
@@ -586,7 +666,7 @@ Panel {
               anchors.fill: parent
               hoverEnabled: true
               cursorShape: Qt.PointingHandCursor
-              onEntered: { root.cursorActive = true; root.focusRow = "find" }
+              onEntered: keyCatcher.hoverRow("find")
               onClicked: root.toggleFind()
             }
 
@@ -627,6 +707,12 @@ Panel {
         }
       }
     }
+  }
+
+  component KeyboardOptions: ButtonGroup {
+    property string rowId: ""
+    focusable: false
+    cursorIndex: root.cursorActive && root.focusRow === rowId ? root.focusOption : -1
   }
 
   component BatteryCard: BorderSurface {
