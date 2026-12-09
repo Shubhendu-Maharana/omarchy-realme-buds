@@ -57,10 +57,45 @@ class BudsDaemonLifecycleTests(unittest.TestCase):
 
 
 class BudsDeviceSelectionTests(unittest.TestCase):
+    def test_bar_visibility_tracks_power_and_connected_device_support(self):
+        adapter = "/org/bluez/hci0"
+        buds = adapter + "/dev_buds"
+        other = adapter + "/dev_other"
+        devices = {
+            adapter: {"org.bluez.Adapter1": {"Powered": True}},
+            buds: {"org.bluez.Device1": {
+                "Name": "realme Buds Air7", "Paired": True, "Connected": False,
+            }},
+            other: {"org.bluez.Device1": {"Name": "Speaker", "Connected": False}},
+        }
+        bus = Mock()
+        bus.call_sync.return_value.unpack.return_value = (devices,)
+        with patch.object(buds_ctl.Gio, "bus_get_sync", return_value=bus):
+            daemon = buds_ctl.BudsDaemon()
+
+        def change(path, interface, key, value):
+            devices[path][interface][key] = value
+            params = Mock()
+            params.unpack.return_value = (interface, {key: value}, [])
+            daemon._on_bluez_props_changed(bus, "org.bluez", path, "", "", params)
+
+        with patch.object(daemon, "_schedule_rfcomm_connect"):
+            daemon._discover_bluez_device()
+            self.assertTrue(daemon.state.get("barVisible"))
+            change(other, "org.bluez.Device1", "Connected", True)
+            self.assertFalse(daemon.state["barVisible"])
+            change(buds, "org.bluez.Device1", "Connected", True)
+            self.assertTrue(daemon.state["barVisible"])
+            change(adapter, "org.bluez.Adapter1", "Powered", False)
+            self.assertFalse(daemon.state["barVisible"])
+            change(adapter, "org.bluez.Adapter1", "Powered", True)
+            self.assertTrue(daemon.state["barVisible"])
+
     def test_selects_only_paired_devices_and_rechecks_before_connect(self):
         paired = "/org/bluez/hci0/dev_paired"
         unpaired = "/org/bluez/hci0/dev_unpaired"
         devices = {
+            "/org/bluez/hci0": {"org.bluez.Adapter1": {"Powered": True}},
             unpaired: {"org.bluez.Device1": {
                 "Name": "realme Buds Air 5", "Connected": True, "Paired": False,
             }},
@@ -229,9 +264,19 @@ const state = parseStateLine(JSON.stringify({
   ancMode: 'anc_deep',
   error: '<script>alert(1)</script>bad'
 }));
-const tip = formatTooltip(state, 'ANC · Deep');
+const tip = formatTooltip(state, 'ANC · Deep', 'Left', 'Right', 'Case');
 const label = formatBarLabel(state, true);
-console.log(JSON.stringify({ name: state.name, error: state.error, tip, label }));
+state.caseInfo.battery = 65;
+const labelWithCase = formatBarLabel(state, true);
+const tipWithCase = formatTooltip(state, 'ANC · Deep', 'Left', 'Right', 'Case');
+const hiddenLabel = formatBarLabel(state, false);
+state.left.battery = null;
+state.right.battery = null;
+const caseOnlyLabel = formatBarLabel(state, true);
+state.connected = false;
+const disconnectedLabel = formatBarLabel(state, true);
+console.log(JSON.stringify({ name: state.name, error: state.error, tip, label, labelWithCase,
+  tipWithCase, hiddenLabel, caseOnlyLabel, disconnectedLabel }));
 """
         out = subprocess.check_output([node, "-e", script], text=True)
         res = json.loads(out)
@@ -239,7 +284,13 @@ console.log(JSON.stringify({ name: state.name, error: state.error, tip, label })
         self.assertNotIn(">", res["name"])
         self.assertNotIn("<", res["tip"])
         self.assertNotIn("<", res["error"])
-        self.assertEqual(res["label"], "L90 R80%")
+        self.assertEqual(res["label"], "L 90% · R 80%")
+        self.assertIn("Left 90% · Right 80%", res["tip"])
+        self.assertEqual(res["labelWithCase"], "L 90% · R 80% · C 65%")
+        self.assertIn("Case 65%", res["tipWithCase"])
+        self.assertEqual(res["caseOnlyLabel"], "C 65%")
+        self.assertEqual(res["hiddenLabel"], "")
+        self.assertEqual(res["disconnectedLabel"], "")
 
 
 if __name__ == "__main__":

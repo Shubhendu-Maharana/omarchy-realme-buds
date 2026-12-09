@@ -29,6 +29,7 @@ function parseStateLine(raw) {
     var featObj = obj.features && typeof obj.features === "object" ? obj.features : {}
 
     return {
+      barVisible: obj.barVisible === true || (obj.barVisible === undefined && obj.found === true && obj.connected === true),
       found: obj.found === true,
       address: sanitizePlainText(obj.address || "", 32),
       name: sanitizePlainText(obj.name || "realme Buds Air 5", 48),
@@ -82,16 +83,17 @@ function formatBarLabel(state, showPercentage) {
   if (!showPercentage || !state || !state.connected) return ""
   var l = state.left ? state.left.battery : null
   var r = state.right ? state.right.battery : null
-  if (l !== null && r !== null) {
-    return "L" + l + " R" + r + "%"
-  }
-  if (l !== null) return "L" + l + "%"
-  if (r !== null) return "R" + r + "%"
+  var c = state.caseInfo ? state.caseInfo.battery : null
+  var parts = []
+  if (l !== null) parts.push("L " + l + "%")
+  if (r !== null) parts.push("R " + r + "%")
+  if (c !== null) parts.push("C " + c + "%")
+  if (parts.length) return parts.join(" · ")
   if (state.bluezBattery !== null) return state.bluezBattery + "%"
   return ""
 }
 
-function formatTooltip(state, ancLabel) {
+function formatTooltip(state, ancLabel, leftLabel, rightLabel, caseLabel) {
   if (!state || !state.connected) {
     return (state && state.name ? state.name : "realme Buds Air 5") + " · Disconnected"
   }
@@ -99,9 +101,9 @@ function formatTooltip(state, ancLabel) {
   var l = state.left ? state.left.battery : null
   var r = state.right ? state.right.battery : null
   var c = state.caseInfo ? state.caseInfo.battery : null
-  if (l !== null) parts.push("L " + l + "%")
-  if (r !== null) parts.push("R " + r + "%")
-  if (c !== null) parts.push("Case " + c + "%")
+  if (l !== null) parts.push(leftLabel + " " + l + "%")
+  if (r !== null) parts.push(rightLabel + " " + r + "%")
+  if (c !== null) parts.push(caseLabel + " " + c + "%")
   else if (l === null && r === null && state.bluezBattery !== null) parts.push(state.bluezBattery + "%")
   if (ancLabel) parts.push(ancLabel)
   return sanitizePlainText(parts.join(" · "), 140)

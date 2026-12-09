@@ -149,6 +149,7 @@ class BudsDaemon:
 
     def _empty_state(self) -> dict:
         return {
+            "barVisible": False,
             "found": False,
             "address": "",
             "name": "realme Buds Air 5",
@@ -331,39 +332,40 @@ class BudsDaemon:
                 None,
             )
         except Exception as exc:
+            self.state["barVisible"] = False
             self.state["error"] = f"BlueZ unavailable: {exc}"
             return False
 
         objects = res.unpack()[0]
         best_path = None
         best_props = None
-        best_score = -1
+        best_rank = None
         best_batt = None
+        other_connected = False
 
         for path, ifaces in objects.items():
             dev = ifaces.get("org.bluez.Device1")
-            if not dev or dev.get("Paired") is not True:
+            if not dev:
                 continue
+            adapter_path = dev.get("Adapter") or path.rpartition("/")[0]
+            adapter = objects.get(adapter_path, {}).get("org.bluez.Adapter1", {})
+            if adapter.get("Powered") is not True:
+                continue
+            connected = dev.get("Connected") is True
             uuids = [u.lower() for u in (dev.get("UUIDs") or [])]
             name = str(dev.get("Alias") or dev.get("Name") or "")
-            is_realme = "realme buds" in name.lower() or OPO_UUID in uuids
-            if not is_realme:
+            realme_name = "realme buds" in name.lower()
+            known_protocol = OPO_UUID in uuids
+            if dev.get("Paired") is not True or not (realme_name or known_protocol):
+                other_connected |= connected
                 continue
-            score = 0
-            if dev.get("Connected"):
-                score += 10
-            if OPO_UUID in uuids:
-                score += 4
-            if "realme buds" in name.lower():
-                score += 2
-            if path == self.device_path or score > best_score:
-                best_score = score
+            rank = (connected, path == self.device_path, known_protocol, realme_name)
+            if best_rank is None or rank > best_rank:
+                best_rank = rank
                 best_path = path
                 best_props = dev
                 batt_iface = ifaces.get("org.bluez.Battery1")
                 best_batt = int(batt_iface["Percentage"]) if batt_iface and "Percentage" in batt_iface else None
-                if path == self.device_path:
-                    break
 
         if best_path != self.device_path:
             self.state = self._empty_state()
@@ -379,6 +381,7 @@ class BudsDaemon:
             self.state["found"] = False
             self.state["connected"] = False
             self.state["bluezBattery"] = None
+        self.state["barVisible"] = self.state["found"] and (self.state["connected"] or not other_connected)
         return True
 
     def _subscribe_bluez(self) -> None:
@@ -412,6 +415,7 @@ class BudsDaemon:
         if device_changed or (was_connected and not self.state["connected"]):
             self._close_rfcomm()
         if self.state["connected"] and (device_changed or not was_connected):
+            self.state["error"] = ""
             self.connect_attempt = 0
             self._schedule_rfcomm_connect(400)
         self._broadcast()
@@ -427,28 +431,17 @@ class BudsDaemon:
         params: GLib.Variant,
     ) -> None:
         iface_name, changed, invalidated = params.unpack()
-        eligibility_properties = ("Paired", "UUIDs", "Alias", "Name")
-        if iface_name == "org.bluez.Device1" and any(
-            key in changed or key in invalidated for key in eligibility_properties
-        ):
+        watched_properties = {
+            "org.bluez.Adapter1": ("Powered",),
+            "org.bluez.Device1": ("Connected", "Paired", "UUIDs", "Alias", "Name"),
+        }
+        if any(key in changed or key in invalidated for key in watched_properties.get(iface_name, ())):
             self._refresh_bluez_and_sync()
             return
         if path != self.device_path:
             return
         if iface_name == "org.bluez.Battery1" and "Percentage" in changed:
             self.state["bluezBattery"] = int(changed["Percentage"])
-            self._broadcast()
-        elif iface_name == "org.bluez.Device1":
-            if "Connected" in changed:
-                now_conn = bool(changed["Connected"])
-                self.state["connected"] = now_conn
-                if now_conn:
-                    self.state["error"] = ""
-                    self.connect_attempt = 0
-                    self._schedule_rfcomm_connect(450)
-                else:
-                    self._close_rfcomm()
-                    self.state["rfcommReady"] = False
             self._broadcast()
 
     def _schedule_rfcomm_connect(self, delay_ms: int) -> None:

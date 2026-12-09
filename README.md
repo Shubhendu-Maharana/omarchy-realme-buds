@@ -4,7 +4,7 @@ An [Omarchy](https://omarchy.org/) shell bar widget plugin (`io.github.shubhendu
 
 ## Features
 
-- **Per-Bud Battery Percentages**: Shows Left and Right earbud percentages in the top bar (e.g. `L90 R80%`) plus Left, Right, and Charging Case cards with charging and in-ear/out/in-case wear indicators in the popup.
+- **Battery Percentages**: Shows earbud and case percentages in the top bar when available (e.g. `L 90% · R 80% · C 65%`) and charging and wear indicators in the popup. The widget hides when Bluetooth is off or only unsupported devices are connected.
 - **Noise Control (ANC)**: Switch between **Off**, **ANC** (`Smart`, `Deep`, `Medium`, `Light`), and **Transparency**.
 - **Equalizer and Dynamic audio**: Switch built-in EQ presets (`Balance`, `Bass+`, `Vocals`, `Clear`) and turn Dynamic audio on or off.
 - **Audio & Device Toggles**:

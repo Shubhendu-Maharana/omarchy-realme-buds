@@ -21,7 +21,7 @@ Panel {
   readonly property color dim: Qt.darker(foreground, 1.5)
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
   readonly property bool showPercentage: setting("showPercentage", true) === true
-  readonly property real openPanelIndicatorWidth: showPercentage && bar && !bar.vertical && button.labelText !== ""
+  readonly property real openPanelIndicatorWidth: bar && !bar.vertical && barLabel !== ""
     ? Math.max(0, button.width - Style.space(8))
     : 0
 
@@ -31,6 +31,7 @@ Panel {
   }
 
   property var buds: ({
+    barVisible: false,
     found: true,
     address: "",
     name: "realme Buds Air 5",
@@ -63,7 +64,7 @@ Panel {
   property bool cursorActive: false
 
   readonly property string barLabel: Model.formatBarLabel(buds, showPercentage)
-  readonly property string barIcon: buds.connected ? "󰥰" : "󰟎"
+  readonly property string panelIcon: buds.connected ? "󰥰" : "󰟎"
   readonly property string ancDisplayLabel: {
     var m = buds.ancMode
     if (m === "transparency") return strings.t("panel.anc.transparency")
@@ -73,7 +74,10 @@ Panel {
     if (m === "anc_light") return strings.t("panel.anc.on") + " · " + strings.t("panel.anc.light")
     return strings.t("panel.anc.off")
   }
-  readonly property string tooltipText: Model.formatTooltip(buds, buds.rfcommReady ? ancDisplayLabel : "")
+  readonly property string tooltipText: Model.formatTooltip(
+    buds, buds.rfcommReady ? ancDisplayLabel : "", strings.t("panel.left"),
+    strings.t("panel.right"), strings.t("panel.case")
+  )
   readonly property bool anyInEar: buds.left.wear === "in_ear" || buds.right.wear === "in_ear"
 
   readonly property var featureItems: [
@@ -193,25 +197,19 @@ Panel {
     function cycleAnc(): void { root.sendCmd(["cycle_anc"]) }
   }
 
-  TextMetrics {
-    id: barLabelMetrics
-    font.family: root.bar ? root.bar.fontFamily : Style.font.family
-    font.pixelSize: Style.bar.iconFont
-    text: root.barLabel
-  }
-
+  visible: buds.barVisible
+  onVisibleChanged: if (!visible && opened) close()
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
 
-  BarIconButton {
+  WidgetButton {
     id: button
     anchors.fill: parent
     bar: root.bar
-    text: root.barIcon
-    labelText: root.bar && !root.bar.vertical ? root.barLabel : ""
-    slotSize: root.bar && !root.bar.vertical && labelText !== ""
-      ? Math.max(Style.bar.iconSlot, Math.ceil(barLabelMetrics.advanceWidth + Style.bar.iconCanvas + Style.space(18)))
-      : Style.bar.iconSlot
+    text: !vertical && root.barLabel !== "" ? root.barLabel : strings.t("bar.buds")
+    fontSize: Style.bar.iconFont
+    textRotation: vertical ? 90 : 0
+    fixedHeight: vertical ? Math.ceil(barTextMetrics.advanceWidth + Style.space(12)) : -1
     dimmed: !root.buds.connected
     tooltipText: root.tooltipText
     onPressed: function(b) {
@@ -224,6 +222,13 @@ Panel {
         root.toggle()
       }
     }
+  }
+
+  TextMetrics {
+    id: barTextMetrics
+    font.family: button.fontFamily
+    font.pixelSize: button.fontSize
+    text: button.text
   }
 
   KeyboardPanel {
@@ -348,7 +353,7 @@ Panel {
           iconComponent: Component {
             Text {
               textFormat: Text.PlainText
-              text: root.barIcon
+              text: root.panelIcon
               color: root.foreground
               font.family: root.fontFamily
               font.pixelSize: Style.font.display
