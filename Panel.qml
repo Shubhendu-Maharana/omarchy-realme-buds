@@ -17,9 +17,13 @@ Panel {
   readonly property string pluginDir: decodeURIComponent(String(Qt.resolvedUrl(".")).replace(/^file:\/\//, "")).replace(/\/$/, "")
   readonly property string helperPath: pluginDir + "/buds_ctl.py"
 
-  readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
-  readonly property color dim: Qt.darker(foreground, 1.5)
-  readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
+  readonly property color foreground: Commons.Color.popups.text
+  readonly property color panelBackground: Commons.Color.popups.background
+  readonly property color dim: Util.mix(foreground, panelBackground, 0.26)
+  readonly property color frostAccent: Util.mix(Commons.Color.accent, Qt.color("#b59aff"), 0.65)
+  readonly property color accentInk: Util.luminance(frostAccent) > 0.18 ? "#17131f" : "#ffffff"
+  readonly property color frostEdge: Util.alpha(foreground, 0.16)
+  readonly property string fontFamily: "sans-serif"
   readonly property bool showPercentage: setting("showPercentage", true) === true
   readonly property real openPanelIndicatorWidth: bar && !bar.vertical && barLabel !== ""
     ? Math.max(0, button.width - Style.space(8))
@@ -238,8 +242,10 @@ Panel {
     bar: root.bar
     open: root.opened
     focusTarget: panel.loadedContent
-    contentWidth: panel.fittedContentWidth(Style.space(390))
-    contentHeight: panel.fittedContentHeight(panel.loadedContentHeight, Style.space(460))
+    padding: Style.space(10)
+    borderSpec: Border.flat(root.frostEdge, 1)
+    contentWidth: panel.fittedContentWidth(Style.space(400))
+    contentHeight: panel.fittedContentHeight(panel.loadedContentHeight, Style.space(490))
 
     content: PanelKeyCatcher {
       id: keyCatcher
@@ -331,49 +337,67 @@ Panel {
         id: mainColumn
         parent: panelScroll.contentItem
         width: panelScroll.width - (panelScroll.interactive ? Style.space(10) : 0)
-        spacing: Style.space(12)
+        spacing: Style.space(8)
 
-        PanelHero {
-          id: hero
-          iconSize: Style.font.display
-          iconOpacity: root.buds.connected ? 1.0 : 0.45
-          foreground: root.foreground
-          fontFamily: root.fontFamily
-          title: root.buds.name || strings.t("panel.title")
-          detail: root.buds.connected && root.buds.codec !== "" ? root.buds.codec : ""
-          meta: {
-            if (root.btBusy) return strings.t("panel.connecting")
-            if (!root.buds.found) return strings.t("panel.notFound")
-            if (!root.buds.connected) return strings.t("panel.disconnected")
-            var parts = [strings.t("panel.connected")]
-            if (root.buds.firmware !== "") parts.push("FW " + root.buds.firmware)
-            return parts.join(" · ")
-          }
-
-          iconComponent: Component {
-            Text {
-              textFormat: Text.PlainText
-              text: root.panelIcon
-              color: root.foreground
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.display
+        FrostedGroup {
+          width: parent.width
+          PanelHero {
+            id: hero
+            iconSize: Style.font.display
+            iconOpacity: root.buds.connected ? 1.0 : 0.45
+            foreground: root.foreground
+            fontFamily: root.fontFamily
+            title: root.buds.name || strings.t("panel.title")
+            detail: root.buds.connected && root.buds.codec !== "" ? root.buds.codec : ""
+            meta: {
+              if (root.btBusy) return strings.t("panel.connecting")
+              if (!root.buds.found) return strings.t("panel.notFound")
+              if (!root.buds.connected) return strings.t("panel.disconnected")
+              var parts = [strings.t("panel.connected")]
+              if (root.buds.firmware !== "") parts.push("FW " + root.buds.firmware)
+              return parts.join(" · ")
             }
-          }
 
-          trailingControl: Component {
-            ToggleSwitch {
-              id: connSwitch
-              checked: root.buds.connected
-              busy: root.btBusy
-              hasCursor: root.cursorActive && root.focusRow === "connect"
-              foreground: root.foreground
-              onHovered: function(on) { if (on) keyCatcher.hoverRow("connect") }
-              onToggled: root.toggleBt()
+            iconComponent: Component {
+              Rectangle {
+                implicitWidth: Style.space(38)
+                implicitHeight: implicitWidth
+                radius: Style.space(13)
+                color: Util.alpha(root.frostAccent, 0.19)
 
-              PanelToolTip {
-                visible: connSwitch.containsMouse
-                text: root.buds.connected ? strings.t("panel.disconnectHint") : strings.t("panel.connectHint")
-                fontFamily: root.fontFamily
+                Text {
+                  anchors.centerIn: parent
+                  textFormat: Text.PlainText
+                  text: root.panelIcon
+                  color: root.foreground
+                  font.family: Style.font.family
+                  font.pixelSize: Style.font.display
+                }
+              }
+            }
+
+            trailingControl: Component {
+              ToggleSwitch {
+                id: connSwitch
+                checked: root.buds.connected
+                busy: root.btBusy
+                hasCursor: root.cursorActive && root.focusRow === "connect"
+                foreground: checked ? root.frostAccent : root.foreground
+                accent: root.frostAccent
+                rounded: true
+                Accessible.role: Accessible.CheckBox
+                Accessible.name: checked ? strings.t("panel.disconnectHint") : strings.t("panel.connectHint")
+                Accessible.checkable: true
+                Accessible.checked: checked
+                Accessible.onPressAction: if (!busy) root.toggleBt()
+                onHovered: function(on) { if (on) keyCatcher.hoverRow("connect") }
+                onToggled: root.toggleBt()
+
+                PanelToolTip {
+                  visible: connSwitch.containsMouse
+                  text: root.buds.connected ? strings.t("panel.disconnectHint") : strings.t("panel.connectHint")
+                  fontFamily: root.fontFamily
+                }
               }
             }
           }
@@ -401,20 +425,8 @@ Panel {
           }
         }
 
-        PanelSeparator {
-          foreground: root.foreground
-        }
-
-        // ---------- Battery Cards (Left · Right · Case) ----------
-        Column {
+        FrostedGroup {
           width: parent.width
-          spacing: Style.space(8)
-
-          PanelSectionHeader {
-            text: strings.t("panel.battery")
-            foreground: root.foreground
-            fontFamily: root.fontFamily
-          }
 
           RowLayout {
             width: parent.width
@@ -473,31 +485,20 @@ Panel {
           id: controls
           visible: root.buds.connected && root.buds.rfcommReady
           width: parent.width
-          spacing: Style.space(12)
-
-          PanelSeparator {
-            foreground: root.foreground
-          }
+          spacing: Style.space(8)
 
           // Noise Control
-          Column {
+          FrostedGroup {
             width: parent.width
-            spacing: Style.space(8)
 
-            PanelSectionHeader {
+            FrostedHeading {
               text: strings.t("panel.anc")
-              foreground: root.foreground
-              fontFamily: root.fontFamily
             }
 
             KeyboardOptions {
               id: noiseOptions
               rowId: "noise_control"
               width: parent.width
-              foreground: root.foreground
-              background: root.bar ? root.bar.background : Commons.Color.background
-              fontFamily: root.fontFamily
-              fontSize: Style.font.caption
               value: Model.topAncGroup(root.buds.ancMode)
               options: [
                 { value: "off", label: strings.t("panel.anc.off") },
@@ -512,10 +513,6 @@ Panel {
               rowId: "anc_mode"
               visible: Model.topAncGroup(root.buds.ancMode) === "anc"
               width: parent.width
-              foreground: root.foreground
-              background: root.bar ? root.bar.background : Commons.Color.background
-              fontFamily: root.fontFamily
-              fontSize: Style.font.caption
               value: root.buds.ancMode
               options: [
                 { value: "anc_smart", label: strings.t("panel.anc.smart") },
@@ -527,29 +524,18 @@ Panel {
             }
           }
 
-          PanelSeparator {
-            foreground: root.foreground
-          }
-
           // Equalizer and Dynamic audio
-          Column {
+          FrostedGroup {
             width: parent.width
-            spacing: Style.space(8)
 
-            PanelSectionHeader {
+            FrostedHeading {
               text: strings.t("panel.eq")
-              foreground: root.foreground
-              fontFamily: root.fontFamily
             }
 
             KeyboardOptions {
               id: eqOptions
               rowId: "equalizer"
               width: parent.width
-              foreground: root.foreground
-              background: root.bar ? root.bar.background : Commons.Color.background
-              fontFamily: root.fontFamily
-              fontSize: Style.font.caption
               value: String(root.buds.eqPreset)
               options: [
                 { value: "0", label: strings.t("panel.eq.0") },
@@ -574,19 +560,13 @@ Panel {
             }
           }
 
-          PanelSeparator {
-            foreground: root.foreground
-          }
-
           // Feature Toggles
-          Column {
+          FrostedGroup {
             width: parent.width
             spacing: Style.space(4)
 
-            PanelSectionHeader {
+            FrostedHeading {
               text: strings.t("panel.features")
-              foreground: root.foreground
-              fontFamily: root.fontFamily
             }
 
             Repeater {
@@ -607,17 +587,19 @@ Panel {
             }
           }
 
-          PanelSeparator {
-            foreground: root.foreground
-          }
-
           // Find My Earbuds
           CursorSurface {
             id: findRow
             width: parent.width
-            implicitHeight: Style.space(34)
+            implicitHeight: Style.space(42)
             hasCursor: root.cursorActive && root.focusRow === "find"
             foreground: root.foreground
+            accent: root.frostAccent
+            radius: Style.space(12)
+            current: true
+            Accessible.role: Accessible.Button
+            Accessible.name: ringLabel.text
+            Accessible.onPressAction: root.toggleFind()
 
             MouseArea {
               anchors.fill: parent
@@ -651,13 +633,22 @@ Panel {
                 elide: Text.ElideRight
               }
 
-              Text {
-                textFormat: Text.PlainText
-                text: root.buds.finding ? strings.t("panel.find.stop") : strings.t("panel.find.ring")
-                color: root.buds.finding ? (root.bar ? root.bar.urgent : Commons.Color.urgent) : root.dim
-                font.family: root.fontFamily
-                font.pixelSize: Style.font.caption
-                font.bold: true
+              Rectangle {
+                implicitWidth: ringLabel.implicitWidth + Style.space(16)
+                implicitHeight: ringLabel.implicitHeight + Style.space(10)
+                radius: height / 2
+                color: root.buds.finding ? Commons.Color.urgent : root.frostAccent
+
+                Text {
+                  id: ringLabel
+                  anchors.centerIn: parent
+                  textFormat: Text.PlainText
+                  text: root.buds.finding ? strings.t("panel.find.stop") : strings.t("panel.find.ring")
+                  color: Util.luminance(parent.color) > 0.18 ? "#17131f" : "#ffffff"
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.caption
+                  font.weight: Font.DemiBold
+                }
               }
             }
           }
@@ -666,13 +657,107 @@ Panel {
     }
   }
 
-  component KeyboardOptions: ButtonGroup {
-    property string rowId: ""
-    focusable: false
-    cursorIndex: root.cursorActive && root.focusRow === rowId ? root.focusOption : -1
+  component FrostedGroup: Rectangle {
+    default property alias body: groupContent.data
+    property alias spacing: groupContent.spacing
+    readonly property int inset: Style.space(10)
+    implicitHeight: groupContent.implicitHeight + inset * 2
+    radius: Style.space(15)
+    border.width: 1
+    border.color: root.frostEdge
+    gradient: Gradient {
+      GradientStop { position: 0; color: Util.alpha(root.frostAccent, 0.22) }
+      GradientStop { position: 1; color: Util.alpha(root.foreground, 0.05) }
+    }
+
+    Column {
+      id: groupContent
+      anchors.fill: parent
+      anchors.margins: inset
+      spacing: Style.space(8)
+    }
   }
 
-  component BatteryCard: BorderSurface {
+  component FrostedHeading: Text {
+    textFormat: Text.PlainText
+    width: parent.width
+    color: root.foreground
+    font.family: root.fontFamily
+    font.pixelSize: Math.max(Style.font.body, Style.space(12))
+    font.weight: Font.DemiBold
+    elide: Text.ElideRight
+  }
+
+  component KeyboardOptions: Rectangle {
+    id: group
+    property string rowId: ""
+    property string value: ""
+    property var options: []
+    signal changed(string value)
+
+    function optionValue(option) { return option.value }
+    function selectedOptionIndex() {
+      return options.findIndex(function(option) { return option.value === group.value })
+    }
+
+    implicitHeight: Style.space(36)
+    radius: Style.space(12)
+    color: Util.alpha(root.panelBackground, 0.4)
+    border.width: 1
+    border.color: root.frostEdge
+
+    RowLayout {
+      anchors.fill: parent
+      anchors.margins: Style.space(3)
+      spacing: Style.space(2)
+
+      Repeater {
+        model: group.options
+
+        AbstractButton {
+          id: segment
+          required property var modelData
+          required property int index
+          readonly property bool selected: group.value === modelData.value
+          readonly property bool cursor: root.cursorActive && root.focusRow === group.rowId && root.focusOption === index
+          Layout.fillWidth: true
+          Layout.fillHeight: true
+          Layout.preferredWidth: 1
+          Layout.minimumWidth: 0
+          hoverEnabled: true
+          activeFocusOnTab: false
+          text: modelData.label
+          Accessible.role: Accessible.RadioButton
+          Accessible.checkable: true
+          Accessible.checked: selected
+          onClicked: group.changed(modelData.value)
+
+          background: Rectangle {
+            radius: Style.space(9)
+            color: segment.selected ? root.frostAccent
+              : (segment.hovered || segment.cursor ? Util.alpha(root.frostAccent, 0.19) : "transparent")
+            border.width: segment.cursor ? 1 : 0
+            border.color: segment.selected ? root.accentInk : root.frostAccent
+          }
+
+          contentItem: Text {
+            id: segmentLabel
+            textFormat: Text.PlainText
+            text: segment.text
+            color: segment.selected ? root.accentInk : root.foreground
+            font.family: root.fontFamily
+            font.pixelSize: Math.max(Style.font.caption, Style.space(11))
+            font.weight: Font.DemiBold
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+          }
+        }
+      }
+    }
+  }
+
+  component BatteryCard: Item {
     id: card
     property string title: ""
     property var percent: null
@@ -685,20 +770,18 @@ Panel {
     readonly property color barColor: {
       if (percent === null) return Qt.darker(foreground, 2.2)
       if (Number(percent) <= 20 && !charging) return root.bar ? root.bar.urgent : Commons.Color.urgent
-      return foreground
+      return root.frostAccent
     }
 
-    implicitHeight: cardCol.implicitHeight + Style.space(14)
-    radius: Style.cornerRadius
-    color: Style.normalFillFor(foreground, Commons.Color.accent)
-    borderSpec: Border.controlSpec("normal", foreground, Commons.Color.accent)
+    implicitHeight: cardCol.implicitHeight
+    implicitWidth: Style.space(100)
 
     Column {
       id: cardCol
       anchors.left: parent.left
       anchors.right: parent.right
       anchors.verticalCenter: parent.verticalCenter
-      anchors.margins: Style.space(8)
+      anchors.margins: Style.space(4)
       spacing: Style.space(5)
 
       RowLayout {
@@ -708,8 +791,8 @@ Panel {
         Text {
           textFormat: Text.PlainText
           Layout.fillWidth: true
-          text: card.title.toUpperCase()
-          color: Qt.darker(card.foreground, 1.45)
+          text: card.title
+          color: root.dim
           font.family: card.fontFamily
           font.pixelSize: Style.font.caption
           font.bold: true
@@ -729,7 +812,7 @@ Panel {
       Text {
         textFormat: Text.PlainText
         text: card.percent !== null ? (Commons.I18n.formatNumber(card.percent) + "%") : "--"
-        color: card.percent !== null ? card.foreground : Qt.darker(card.foreground, 1.7)
+        color: card.percent !== null ? card.foreground : root.dim
         font.family: card.fontFamily
         font.pixelSize: Style.font.title
         font.bold: true
@@ -757,7 +840,7 @@ Panel {
         textFormat: Text.PlainText
         width: parent.width
         text: card.subLabel
-        color: Qt.darker(card.foreground, 1.45)
+        color: root.dim
         font.family: card.fontFamily
         font.pixelSize: Style.font.caption
         elide: Text.ElideRight
@@ -776,7 +859,14 @@ Panel {
     signal clicked()
     signal hovered(bool isHovered)
 
-    implicitHeight: Style.space(32)
+    implicitHeight: Style.space(34)
+    radius: Style.space(9)
+    accent: root.frostAccent
+    Accessible.role: Accessible.CheckBox
+    Accessible.name: label
+    Accessible.checkable: true
+    Accessible.checked: checked
+    Accessible.onPressAction: clicked()
 
     MouseArea {
       anchors.fill: parent
@@ -808,7 +898,9 @@ Panel {
         interactive: false
         cursorRing: false
         trackHeight: 18
-        foreground: featRow.foreground
+        foreground: featRow.checked ? root.frostAccent : featRow.foreground
+        accent: root.frostAccent
+        rounded: true
       }
     }
   }
