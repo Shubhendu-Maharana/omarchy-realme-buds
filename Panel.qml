@@ -20,10 +20,10 @@ Panel {
   readonly property color foreground: Commons.Color.popups.text
   readonly property color panelBackground: Commons.Color.popups.background
   readonly property color dim: Util.mix(foreground, panelBackground, 0.26)
-  readonly property color frostAccent: Util.mix(Commons.Color.accent, Qt.color("#b59aff"), 0.65)
-  readonly property color accentInk: Util.luminance(frostAccent) > 0.18 ? "#17131f" : "#ffffff"
+  readonly property color frostAccent: Commons.Color.accent
+  readonly property color accentInk: readableInk(frostAccent)
   readonly property color frostEdge: Util.alpha(foreground, 0.16)
-  readonly property string fontFamily: "sans-serif"
+  readonly property string fontFamily: Style.font.family
   readonly property bool showPercentage: setting("showPercentage", true) === true
   readonly property real openPanelIndicatorWidth: bar && !bar.vertical && barLabel !== ""
     ? Math.max(0, button.width - Style.space(8))
@@ -91,6 +91,17 @@ Panel {
     { key: "vocal_enhance", label: strings.t("panel.feature.vocal_enhance") },
     { key: "dual_connection", label: strings.t("panel.feature.dual_connection") }
   ]
+
+  function readableInk(fill) {
+    var fillLuminance = Util.luminance(fill) + 0.05
+    var textLuminance = Util.luminance(foreground) + 0.05
+    var backgroundLuminance = Util.luminance(panelBackground) + 0.05
+    var textContrast = Math.max(textLuminance / fillLuminance, fillLuminance / textLuminance)
+    var backgroundContrast = Math.max(backgroundLuminance / fillLuminance, fillLuminance / backgroundLuminance)
+    if (Math.max(textContrast, backgroundContrast) >= 4.5)
+      return textContrast >= backgroundContrast ? foreground : Util.alpha(panelBackground, 1)
+    return fillLuminance >= Math.sqrt(0.05 * 1.05) ? "#000000" : "#ffffff"
+  }
 
   function sendCmd(args) {
     if (!helperPath || cmdProc.running) {
@@ -243,7 +254,7 @@ Panel {
     open: root.opened
     focusTarget: panel.loadedContent
     padding: Style.space(10)
-    borderSpec: Border.flat(root.frostEdge, 1)
+    borderSpec: Border.flat(Commons.Color.popups.border, 1)
     contentWidth: panel.fittedContentWidth(Style.space(400))
     contentHeight: panel.fittedContentHeight(panel.loadedContentHeight, Style.space(490))
 
@@ -370,7 +381,7 @@ Panel {
                   textFormat: Text.PlainText
                   text: root.panelIcon
                   color: root.foreground
-                  font.family: Style.font.family
+                  font.family: root.fontFamily
                   font.pixelSize: Style.font.display
                 }
               }
@@ -644,7 +655,7 @@ Panel {
                   anchors.centerIn: parent
                   textFormat: Text.PlainText
                   text: root.buds.finding ? strings.t("panel.find.stop") : strings.t("panel.find.ring")
-                  color: Util.luminance(parent.color) > 0.18 ? "#17131f" : "#ffffff"
+                  color: root.readableInk(parent.color)
                   font.family: root.fontFamily
                   font.pixelSize: Style.font.caption
                   font.weight: Font.DemiBold
@@ -731,6 +742,8 @@ Panel {
           Accessible.checkable: true
           Accessible.checked: selected
           onClicked: group.changed(modelData.value)
+
+          HoverHandler { cursorShape: Qt.PointingHandCursor; blocking: false }
 
           background: Rectangle {
             radius: Style.space(9)
